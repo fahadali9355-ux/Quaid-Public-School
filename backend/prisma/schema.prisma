@@ -1,0 +1,215 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ───────────────────────────────────────────────
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum AccountStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ResultStatus {
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
+enum FeeStatus {
+  PAID
+  UNPAID
+  PARTIAL
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+  HOLIDAY
+}
+
+// ─── USER (Auth) ─────────────────────────────────────────
+model User {
+  id               String        @id @default(uuid())
+  email            String        @unique
+  name             String?
+  password         String
+  role             Role
+  status           AccountStatus @default(PENDING)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  resetToken       String?
+  resetTokenExpiry DateTime?
+
+  student Student?
+  teacher Teacher?
+
+  @@index([role, status])
+}
+
+// ─── STUDENT ─────────────────────────────────────────────
+model Student {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  name      String
+  className String   @default("")
+  rollNo    String?  @unique
+  phone     String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fees    Fee[]
+  results Result[]
+
+  @@index([className])
+}
+
+// ─── TEACHER ─────────────────────────────────────────────
+model Teacher {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  name          String
+  subject       String   @default("")
+  qualification String?
+  phone         String?
+  assignedClass String?
+  salary        Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  results     Result[]
+  attendances Attendance[]
+
+  @@index([assignedClass])
+}
+
+// ─── BANNER (CMS Hero) ──────────────────────────────────
+model Banner {
+  id          String   @id @default(uuid())
+  studentName String
+  rollNumber  String   @unique
+  marks       String
+  totalMarks  String
+  imageUrl    String
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([isActive, sortOrder])
+}
+
+// ─── FEEDBACK / TESTIMONIALS ────────────────────────────
+model Feedback {
+  id        String   @id @default(uuid())
+  name      String
+  message   String
+  rating    Int      @default(5)
+  approved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([approved])
+}
+
+// ─── GALLERY ────────────────────────────────────────────
+model GalleryImage {
+  id        String   @id @default(uuid())
+  title     String?
+  imageUrl  String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+// ─── CONTACT MESSAGES ───────────────────────────────────
+model ContactMessage {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  subject   String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([isRead])
+}
+
+// ─── FEE ────────────────────────────────────────────────
+model Fee {
+  id         String    @id @default(uuid())
+  studentId  String
+  month      Int
+  year       Int
+  totalFee   Float
+  paidAmount Float     @default(0)
+  status     FeeStatus @default(UNPAID)
+  paidDate   DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, month, year])
+  @@index([month, year, status])
+}
+
+// ─── RESULT ─────────────────────────────────────────────
+model Result {
+  id         String       @id @default(uuid())
+  studentId  String
+  teacherId  String
+  subject    String
+  examType   String       @default("Mid-Term")
+  marks      Float
+  totalMarks Float        @default(100)
+  grade      String?
+  status     ResultStatus @default(PENDING)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, status])
+  @@index([teacherId, status])
+  @@index([status])
+}
+
+// ─── ATTENDANCE ─────────────────────────────────────────
+model Attendance {
+  id        String           @id @default(uuid())
+  teacherId String
+  date      DateTime
+  status    AttendanceStatus @default(PRESENT)
+  note      String?
+  createdAt DateTime         @default(now())
+
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, date])
+  @@index([teacherId, date])
+}
+
+// ─── ANNOUNCEMENT ───────────────────────────────────────
+model Announcement {
+  id        String   @id @default(uuid())
+  title     String
+  content   String
+  category  String   @default("General")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([isActive])
+}
