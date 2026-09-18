@@ -116,3 +116,57 @@ export const downloadResultPDF = async (req: AuthRequest, res: Response): Promis
     res.status(500).json({ message: 'Internal server error' });
   }
 };
+
+export const updateProfile = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { name, className, rollNo, phone } = req.body;
+
+    // Check if rollNo is already taken by another student
+    if (rollNo && rollNo.trim()) {
+      const existing = await prisma.student.findFirst({
+        where: {
+          rollNo: rollNo.trim(),
+          userId: { not: req.user!.id }
+        }
+      });
+      if (existing) {
+        res.status(400).json({ message: `Roll Number "${rollNo}" is already assigned to another student.` });
+        return;
+      }
+    }
+
+    // Upsert or update student
+    const student = await prisma.student.upsert({
+      where: { userId: req.user!.id },
+      update: {
+        name: name ? name.trim() : undefined,
+        className: className !== undefined ? className.trim() : undefined,
+        rollNo: rollNo ? rollNo.trim() : undefined,
+        phone: phone !== undefined ? phone.trim() : undefined,
+      },
+      create: {
+        userId: req.user!.id,
+        name: name ? name.trim() : req.user!.name || 'Student',
+        className: className ? className.trim() : '',
+        rollNo: rollNo ? rollNo.trim() : null,
+        phone: phone ? phone.trim() : null,
+      }
+    });
+
+    if (name) {
+      await prisma.user.update({
+        where: { id: req.user!.id },
+        data: { name: name.trim() }
+      });
+    }
+
+    res.json({ message: 'Profile updated successfully', student });
+  } catch (error: any) {
+    if (error.code === 'P2002') {
+      res.status(400).json({ message: 'This Roll Number is already registered.' });
+      return;
+    }
+    console.error('Error in updateProfile:', error);
+    res.status(500).json({ message: 'Internal server error' });
+  }
+};

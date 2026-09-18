@@ -202,7 +202,7 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
 // --- GOOGLE LOGIN ---
 export const googleLogin = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { idToken } = req.body;
+    const { idToken, role: reqRole } = req.body;
     const ticket = await client.verifyIdToken({
       idToken,
       audience: process.env.GOOGLE_CLIENT_ID,
@@ -220,25 +220,45 @@ export const googleLogin = async (req: AuthRequest, res: Response): Promise<void
       include: { student: true, teacher: true }
     });
 
+    let isNewUser = false;
     if (!user) {
-      // Create new user (Student by default for Google signup)
-      const hashedPassword = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 12);
+      isNewUser = true;
+      const assignedRole = reqRole === 'TEACHER' ? 'TEACHER' : 'STUDENT';
+      const status = assignedRole === 'TEACHER' ? 'PENDING' : 'APPROVED';
+      const hashedPassword = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
       user = await prisma.user.create({
         data: {
           email,
           name: name || 'User',
           password: hashedPassword,
-          role: 'STUDENT',
-          status: 'APPROVED',
-          student: {
-            create: { name: name || 'User', className: '', phone: '' }
-          }
+          role: assignedRole,
+          status,
+          ...(assignedRole === 'STUDENT' && {
+            student: {
+              create: { name: name || 'User', className: '', phone: '' }
+            }
+          }),
+          ...(assignedRole === 'TEACHER' && {
+            teacher: {
+              create: { name: name || 'User', subject: '', qualification: '', phone: '' }
+            }
+          }),
         },
         include: { student: true, teacher: true }
       });
     }
 
-    const profileName = user.student?.name || user.teacher?.name || 'Admin';
+    if (user.role === 'TEACHER' && user.status === 'PENDING') {
+      res.status(403).json({ message: 'Your teacher account is pending admin approval.' });
+      return;
+    }
+
+    if (user.status === 'REJECTED') {
+      res.status(403).json({ message: 'Your account has been rejected.' });
+      return;
+    }
+
+    const profileName = user.student?.name || user.teacher?.name || user.name || 'Admin';
 
     const token = jwt.sign(
       { id: user.id, role: user.role },
@@ -246,12 +266,27 @@ export const googleLogin = async (req: AuthRequest, res: Response): Promise<void
       { expiresIn: '7d' }
     );
 
+    const needsProfileCompletion = user.role === 'STUDENT' && (!user.student?.className || !user.student?.rollNo);
+
     res.status(200).json({
       message: 'Google Login successful!',
       token,
       role: user.role,
       name: profileName,
-      userId: user.id
+      userId: user.id,
+      isNewUser,
+      needsProfileCompletion,
+      student: user.student ? {
+        name: user.student.name || name || '',
+        className: user.student.className || '',
+        rollNo: user.student.rollNo || '',
+        phone: user.student.phone || ''
+      } : {
+        name: name || '',
+        className: '',
+        rollNo: '',
+        phone: ''
+      }
     });
   } catch (error) {
     console.error('Google Login error:', error);

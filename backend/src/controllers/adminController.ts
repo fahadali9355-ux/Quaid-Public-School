@@ -1,15 +1,18 @@
 import { Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import bcrypt from 'bcrypt';
+import cache from '../lib/cache';
 import PDFDocument = require('pdfkit');
 
 // --- Dashboard Stats ---
 export const getDashboardStats = async (req: Request, res: Response): Promise<void> => {
   try {
-    const students = await prisma.student.count();
-    const teachers = await prisma.teacher.count();
-    const pendingApprovals = await prisma.user.count({ where: { role: 'TEACHER', status: 'PENDING' } });
-    const defaulters = await prisma.fee.count({ where: { status: 'UNPAID' } });
+    const [students, teachers, pendingApprovals, defaulters] = await Promise.all([
+      prisma.student.count(),
+      prisma.teacher.count(),
+      prisma.user.count({ where: { role: 'TEACHER', status: 'PENDING' } }),
+      prisma.fee.count({ where: { status: 'UNPAID' } })
+    ]);
 
     res.json({ students, teachers, pendingApprovals, defaulters });
   } catch (error) {
@@ -294,30 +297,30 @@ export const getFees = async (req: Request, res: Response): Promise<void> => {
 export const generateFees = async (req: Request, res: Response): Promise<void> => {
   try {
     const { month, year, totalFee } = req.body;
-    const students = await prisma.student.findMany();
+    const students = await prisma.student.findMany({ select: { id: true } });
 
-    let created = 0;
-    for (const student of students) {
-      const existing = await prisma.fee.findFirst({
-        where: { studentId: student.id, month: Number(month), year: Number(year) }
-      });
-      if (!existing) {
-        await prisma.fee.create({
-          data: {
-            studentId: student.id,
-            month: Number(month),
-            year: Number(year),
-            totalFee: Number(totalFee),
-            paidAmount: 0,
-            status: 'UNPAID'
-          }
-        });
-        created++;
-      }
+    if (students.length === 0) {
+      res.json({ message: 'No students found.' });
+      return;
     }
 
-    res.json({ message: `Fee records generated for ${created} students.` });
+    const feeData = students.map(s => ({
+      studentId: s.id,
+      month: Number(month),
+      year: Number(year),
+      totalFee: Number(totalFee),
+      paidAmount: 0,
+      status: 'UNPAID' as const
+    }));
+
+    const result = await prisma.fee.createMany({
+      data: feeData,
+      skipDuplicates: true
+    });
+
+    res.json({ message: `Fee records generated for ${result.count} students.` });
   } catch (error) {
+    console.error('Error generating fees:', error);
     res.status(500).json({ message: 'Error generating fees' });
   }
 };
@@ -377,6 +380,7 @@ export const createBanner = async (req: Request, res: Response): Promise<void> =
   try {
     const { studentName, rollNumber, marks, totalMarks, imageUrl, isActive, sortOrder } = req.body;
     await prisma.banner.create({ data: { studentName, rollNumber, marks, totalMarks, imageUrl, isActive, sortOrder: Number(sortOrder) } });
+    cache.del('public:banners');
     res.status(201).json({ message: 'Banner created' });
   } catch (error) {
     res.status(500).json({ message: 'Error creating banner' });
@@ -389,6 +393,7 @@ export const updateBanner = async (req: Request, res: Response): Promise<void> =
     const data = req.body;
     if (data.sortOrder) data.sortOrder = Number(data.sortOrder);
     await prisma.banner.update({ where: { id }, data });
+    cache.del('public:banners');
     res.json({ message: 'Banner updated' });
   } catch (error) {
     res.status(500).json({ message: 'Error updating banner' });
@@ -399,6 +404,7 @@ export const deleteBanner = async (req: Request, res: Response): Promise<void> =
   try {
     const id = req.params.id as string;
     await prisma.banner.delete({ where: { id } });
+    cache.del('public:banners');
     res.json({ message: 'Banner deleted' });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting banner' });
@@ -419,6 +425,7 @@ export const approveFeedback = async (req: Request, res: Response): Promise<void
   try {
     const id = req.params.id as string;
     await prisma.feedback.update({ where: { id }, data: { approved: true } });
+    cache.del('public:feedback');
     res.json({ message: 'Feedback approved' });
   } catch (error) {
     res.status(500).json({ message: 'Error approving feedback' });
@@ -429,6 +436,7 @@ export const deleteFeedback = async (req: Request, res: Response): Promise<void>
   try {
     const id = req.params.id as string;
     await prisma.feedback.delete({ where: { id } });
+    cache.del('public:feedback');
     res.json({ message: 'Feedback deleted' });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting feedback' });
@@ -449,6 +457,7 @@ export const createGalleryImage = async (req: Request, res: Response): Promise<v
   try {
     const { title, imageUrl, sortOrder } = req.body;
     await prisma.galleryImage.create({ data: { title, imageUrl, sortOrder: Number(sortOrder || 0) } });
+    cache.del('public:gallery');
     res.status(201).json({ message: 'Gallery image created' });
   } catch (error) {
     res.status(500).json({ message: 'Error creating gallery image' });
@@ -459,6 +468,7 @@ export const deleteGalleryImage = async (req: Request, res: Response): Promise<v
   try {
     const id = req.params.id as string;
     await prisma.galleryImage.delete({ where: { id } });
+    cache.del('public:gallery');
     res.json({ message: 'Gallery image deleted' });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting gallery image' });

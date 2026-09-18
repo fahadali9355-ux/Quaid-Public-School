@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
 import { User } from '@prisma/client';
+import cache from '../lib/cache';
 
 export interface AuthRequest extends Request {
   user?: User;
@@ -18,13 +19,21 @@ export const verifyToken = async (req: AuthRequest, res: Response, next: NextFun
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id: string };
 
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.id }
-    });
+    const cacheKey = `auth:user:${decoded.id}`;
+    let user = cache.get<User>(cacheKey);
 
     if (!user) {
-      res.status(404).json({ message: 'User not found' });
-      return;
+      user = await prisma.user.findUnique({
+        where: { id: decoded.id }
+      });
+
+      if (!user) {
+        res.status(404).json({ message: 'User not found' });
+        return;
+      }
+
+      // Cache user in memory for 180 seconds (3 mins)
+      cache.set(cacheKey, user, 180);
     }
 
     req.user = user;

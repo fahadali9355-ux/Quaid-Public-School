@@ -15,14 +15,21 @@ export default function AdminAttendance() {
   const { ready, user } = useAuthGuard("ADMIN");
   const [teachers, setTeachers] = useState<any[]>([]);
   const [payroll, setPayroll] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [year, setYear] = useState(new Date().getFullYear());
   const [tab, setTab] = useState<"attendance" | "payroll">("attendance");
   const [msg, setMsg] = useState("");
 
   const fetchData = () => {
-    api.get(`/admin/attendance?month=${month}&year=${year}`).then(r => setTeachers(r.data)).catch(() => {});
-    api.get(`/admin/payroll?month=${month}&year=${year}`).then(r => setPayroll(r.data)).catch(() => {});
+    setLoading(true);
+    Promise.all([
+      api.get(`/admin/attendance?month=${month}&year=${year}`),
+      api.get(`/admin/payroll?month=${month}&year=${year}`)
+    ]).then(([attRes, payRes]) => {
+      setTeachers(attRes.data);
+      setPayroll(payRes.data);
+    }).catch(() => {}).finally(() => setLoading(false));
   };
 
   useEffect(() => { if (ready) fetchData(); }, [ready, month, year]);

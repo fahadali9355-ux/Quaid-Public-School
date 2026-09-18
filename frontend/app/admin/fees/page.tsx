@@ -14,6 +14,7 @@ export default function AdminFees() {
   const router = useRouter();
   const { ready, user } = useAuthGuard("ADMIN");
   const [fees, setFees] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1);
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [year, setYear] = useState(new Date().getFullYear());
@@ -24,9 +25,10 @@ export default function AdminFees() {
   const [genForm, setGenForm] = useState({ month: (new Date().getMonth() + 1).toString(), year: new Date().getFullYear().toString(), totalFee: "" });
 
   const fetchFees = () => {
+    setLoading(true);
     api.get(`/admin/fees?page=${page}&limit=10&month=${month}&year=${year}${statusFilter ? `&status=${statusFilter}` : ""}`).then(r => {
       setFees(r.data.fees); setTotalPages(r.data.totalPages);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => setLoading(false));
   };
 
   useEffect(() => { if (ready) fetchFees(); }, [ready, page, month, year, statusFilter]);
@@ -46,15 +48,23 @@ export default function AdminFees() {
     { href: "/admin/gallery", label: "Gallery", icon: <Image size={20} /> },
   ];
 
-  const handleUpdate = async (id: string) => {
-    await api.put(`/admin/fees/${id}`, editForm); setEditId(null); setMsg("Fee updated!"); fetchFees();
-    setTimeout(() => setMsg(""), 3000);
-  };
-
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.post("/admin/fees/generate", genForm);
-    setMsg(res.data.message); fetchFees();
+    try {
+      const res = await api.post("/admin/fees/generate", genForm);
+      setMsg(res.data.message);
+      fetchFees();
+    } catch (err: any) { setMsg("Error generating fees"); }
+    setTimeout(() => setMsg(""), 4000);
+  };
+
+  const handleUpdate = async (id: string) => {
+    try {
+      await api.put(`/admin/fees/${id}`, editForm);
+      setEditId(null);
+      setMsg("Fee updated!");
+      fetchFees();
+    } catch (err) { setMsg("Error updating fee"); }
     setTimeout(() => setMsg(""), 3000);
   };
 
@@ -72,7 +82,7 @@ export default function AdminFees() {
             <div><label className="text-xs font-bold text-slate-500 block mb-1">Month</label><select value={genForm.month} onChange={e => setGenForm({...genForm, month: e.target.value})} className="px-4 py-2 border-2 rounded-xl">{MONTHS.slice(1).map((m,i) => <option key={i+1} value={i+1}>{m}</option>)}</select></div>
             <div><label className="text-xs font-bold text-slate-500 block mb-1">Year</label><input type="number" value={genForm.year} onChange={e => setGenForm({...genForm, year: e.target.value})} className="w-24 px-4 py-2 border-2 rounded-xl" /></div>
             <div><label className="text-xs font-bold text-slate-500 block mb-1">Fee Amount</label><input type="number" required placeholder="5000" value={genForm.totalFee} onChange={e => setGenForm({...genForm, totalFee: e.target.value})} className="w-32 px-4 py-2 border-2 rounded-xl" /></div>
-            <button type="submit" className="px-6 py-2 bg-rose-700 text-white font-bold rounded-xl hover:bg-rose-800">Generate for All Students</button>
+            <button type="submit" className="px-6 py-2 bg-rose-700 text-white font-bold rounded-xl hover:bg-rose-800 transition shadow-md">Generate for All Students</button>
           </form>
         </div>
 
@@ -90,30 +100,43 @@ export default function AdminFees() {
             <table className="w-full">
               <thead className="bg-slate-50 border-b"><tr>{["Student", "Class", "Total Fee", "Paid", "Status", "Actions"].map(h => <th key={h} className="px-5 py-4 text-left text-xs font-bold text-slate-500 uppercase">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {fees.map(f => (
-                  <tr key={f.id} className="hover:bg-slate-50">
-                    {editId === f.id ? (
-                      <>
-                        <td className="px-5 py-3 text-sm font-medium">{f.student?.name}</td>
-                        <td className="px-5 py-3 text-sm">{f.student?.className}</td>
-                        <td className="px-5 py-3"><input type="number" value={editForm.totalFee} onChange={e => setEditForm({...editForm, totalFee: e.target.value})} className="w-24 px-2 py-1 border rounded-lg text-sm" /></td>
-                        <td className="px-5 py-3"><input type="number" value={editForm.paidAmount} onChange={e => setEditForm({...editForm, paidAmount: e.target.value})} className="w-24 px-2 py-1 border rounded-lg text-sm" /></td>
-                        <td className="px-5 py-3"><select value={editForm.status} onChange={e => setEditForm({...editForm, status: e.target.value})} className="px-2 py-1 border rounded-lg text-sm"><option value="UNPAID">Unpaid</option><option value="PAID">Paid</option><option value="PARTIAL">Partial</option></select></td>
-                        <td className="px-5 py-3 flex gap-1"><button onClick={() => handleUpdate(f.id)} className="px-3 py-1 bg-green-100 text-green-700 rounded-lg text-xs font-bold">Save</button><button onClick={() => setEditId(null)} className="px-3 py-1 bg-slate-100 rounded-lg text-xs font-bold">Cancel</button></td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="px-5 py-4 font-bold text-slate-800">{f.student?.name}</td>
-                        <td className="px-5 py-4 text-slate-600">{f.student?.className}</td>
-                        <td className="px-5 py-4">Rs. {f.totalFee?.toLocaleString()}</td>
-                        <td className="px-5 py-4 text-green-600 font-bold">Rs. {f.paidAmount?.toLocaleString()}</td>
-                        <td className="px-5 py-4"><span className={`px-3 py-1 rounded-full text-xs font-bold ${f.status === "PAID" ? "bg-green-50 text-green-600" : f.status === "PARTIAL" ? "bg-amber-50 text-amber-600" : "bg-red-50 text-red-600"}`}>{f.status}</span></td>
-                        <td className="px-5 py-4"><button onClick={() => { setEditId(f.id); setEditForm({ paidAmount: f.paidAmount?.toString(), status: f.status, totalFee: f.totalFee?.toString() }); }} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button></td>
-                      </>
-                    )}
-                  </tr>
-                ))}
-                {fees.length === 0 && <tr><td colSpan={6} className="px-6 py-12 text-center text-slate-400">No fee records for this period.</td></tr>}
+                {loading ? (
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="px-5 py-4"><div className="h-4 bg-slate-200 rounded w-32"></div></td>
+                      <td className="px-5 py-4"><div className="h-4 bg-slate-200 rounded w-20"></div></td>
+                      <td className="px-5 py-4"><div className="h-4 bg-slate-200 rounded w-24"></div></td>
+                      <td className="px-5 py-4"><div className="h-4 bg-slate-200 rounded w-24"></div></td>
+                      <td className="px-5 py-4"><div className="h-4 bg-slate-200 rounded w-16"></div></td>
+                      <td className="px-5 py-4"><div className="h-4 bg-slate-200 rounded w-12"></div></td>
+                    </tr>
+                  ))
+                ) : (
+                  fees.map(f => (
+                    <tr key={f.id} className="hover:bg-slate-50">
+                      {editId === f.id ? (
+                        <>
+                          <td className="px-5 py-3 text-sm font-medium">{f.student?.name}</td>
+                          <td className="px-5 py-3 text-sm">{f.student?.className}</td>
+                          <td className="px-5 py-3"><input type="number" value={editForm.totalFee} onChange={e => setEditForm({...editForm, totalFee: e.target.value})} className="w-24 px-2 py-1 border rounded-lg text-sm" /></td>
+                          <td className="px-5 py-3"><input type="number" value={editForm.paidAmount} onChange={e => setEditForm({...editForm, paidAmount: e.target.value})} className="w-24 px-2 py-1 border rounded-lg text-sm" /></td>
+                          <td className="px-5 py-3"><select value={editForm.status} onChange={e => setEditForm({...editForm, status: e.target.value})} className="px-2 py-1 border rounded-lg text-sm"><option value="UNPAID">Unpaid</option><option value="PAID">Paid</option><option value="PARTIAL">Partial</option></select></td>
+                          <td className="px-5 py-3 flex gap-1"><button onClick={() => handleUpdate(f.id)} className="px-3 py-1 bg-green-100 text-green-700 rounded-lg text-xs font-bold">Save</button><button onClick={() => setEditId(null)} className="px-3 py-1 bg-slate-100 rounded-lg text-xs font-bold">Cancel</button></td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-5 py-4 font-bold text-slate-800">{f.student?.name}</td>
+                          <td className="px-5 py-4 text-slate-600">{f.student?.className}</td>
+                          <td className="px-5 py-4">Rs. {f.totalFee?.toLocaleString()}</td>
+                          <td className="px-5 py-4 text-green-600 font-bold">Rs. {f.paidAmount?.toLocaleString()}</td>
+                          <td className="px-5 py-4"><span className={`px-3 py-1 rounded-full text-xs font-bold ${f.status === "PAID" ? "bg-green-50 text-green-600" : f.status === "PARTIAL" ? "bg-amber-50 text-amber-600" : "bg-red-50 text-red-600"}`}>{f.status}</span></td>
+                          <td className="px-5 py-4"><button onClick={() => { setEditId(f.id); setEditForm({ paidAmount: f.paidAmount?.toString(), status: f.status, totalFee: f.totalFee?.toString() }); }} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button></td>
+                        </>
+                      )}
+                    </tr>
+                  ))
+                )}
+                {!loading && fees.length === 0 && <tr><td colSpan={6} className="px-6 py-12 text-center text-slate-400">No fee records for this period.</td></tr>}
               </tbody>
             </table>
           </div>
